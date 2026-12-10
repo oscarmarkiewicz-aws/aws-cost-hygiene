@@ -1,0 +1,5 @@
+.obsidian/
+__pycache__/
+*.zip
+test-resources.txt
+.env
