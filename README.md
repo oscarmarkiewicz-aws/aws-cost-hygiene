@@ -23,14 +23,8 @@ Built with **AWS Lambda (Python, boto3)**, **Amazon EventBridge Scheduler**, **A
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    SCH["EventBridge Scheduler<br/>weekly cron, Mon 08:00"] -->|invokes| FN["Lambda<br/>cost-hygiene-scanner"]
-    ROLE["IAM execution role<br/>least privilege"] -.->|attached to| FN
-    FN -->|read-only Describe calls| API["All enabled regions<br/>EC2, EBS, Elastic IPs,<br/>NAT Gateways, CloudWatch Logs"]
-    FN -->|publishes report| SNS["SNS topic<br/>cost-hygiene-report"]
-    SNS --> MAIL["Email"]
-    FN -->|writes logs| CW["CloudWatch Logs<br/>30-day retention"]
+```text
+EventBridge Scheduler (weekly) → Lambda (Python, boto3) → scan of all enabled regions → SNS → Email
 ```
 
 ---
