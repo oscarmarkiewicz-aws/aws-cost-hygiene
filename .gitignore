@@ -3,3 +3,13 @@ __pycache__/
 *.zip
 test-resources.txt
 .env
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+crash.log
+
+# Terraform build output
+terraform/build/
