@@ -47,6 +47,8 @@ aws-cost-hygiene/
 │   └── lambda_function.py   # Lambda code (7 checks, multi-region scan)
 ├── iam/
 │   └── policy.json          # Least-privilege IAM policy
+├── scripts/                 # Option B: AWS CLI deployment (PowerShell)
+├── terraform/               # Option C: Terraform deployment
 ├── docs/
 │   └── screenshots/
 ├── .gitignore
@@ -184,6 +186,95 @@ aws-cost-hygiene/
 - [x] IAM: delete role `cost-hygiene-lambda-role` and policy `cost-hygiene-lambda-policy`
 - [x] SNS: delete subscription and topic `cost-hygiene-report`
 
+### Option B — AWS CLI (PowerShell)
+
+Same stack, same names and the same IAM policy, deployed with PowerShell scripts and the AWS CLI. How to run: [`scripts/README.md`](scripts/README.md).
+
+#### Part 1 — Deploy with scripts
+
+**What I did:** Ran the four deploy scripts in order: SNS topic and email subscription, IAM roles, Lambda function, schedule. The account ID and all ARNs are resolved at runtime, the email is a script parameter, and `iam/policy.json` is filled in a temp copy outside the repo.
+
+| Setting | Value |
+|---|---|
+| Scripts | `01-sns.ps1`, `02-iam.ps1`, `03-lambda.ps1`, `04-scheduler.ps1` |
+| Shared settings | `config.ps1` (names, region, sizes, helpers) |
+| Error handling | `$ErrorActionPreference = 'Stop'` and an exit-code check on every AWS CLI call |
+| Re-run | Existing resources are updated, not duplicated |
+| Log group | Created before the function, 30-day retention |
+| Scheduler role | Inline policy, `lambda:InvokeFunction` on `cost-hygiene-scanner` only |
+
+![CLI deploy](docs/screenshots/cost-hygiene-cli-p1-deploy-output.png)
+
+#### Part 2 — Test and email report
+
+**What I did:** Confirmed the subscription and ran `05-test.ps1`, which invokes the function with `{}` and prints the status, the `REPORT` line from the execution log and the response.
+
+| Item | Result |
+|---|---|
+| Test event | `{}` |
+| Status code | 200 |
+| Duration | ~34 s for all enabled regions (max memory used: 120 MB of 256 MB) |
+| Findings | 0 (no forgotten resources in the account at test time), 0 region errors |
+
+![CLI test](docs/screenshots/cost-hygiene-cli-p2-test-output.png)
+
+![Email report](docs/screenshots/cost-hygiene-cli-p2-email-report.png)
+
+#### Part 3 — Cleanup
+
+**What I did:** Ran `99-cleanup.ps1`, which deletes the stack in reverse order and skips anything already gone, then checked with the AWS CLI that nothing was left.
+
+- [x] Schedule `cost-hygiene-weekly` and role `cost-hygiene-scheduler-role`
+- [x] Function `cost-hygiene-scanner` and log group `/aws/lambda/cost-hygiene-scanner`
+- [x] Role `cost-hygiene-lambda-role` and policy `cost-hygiene-lambda-policy`
+- [x] Subscription and topic `cost-hygiene-report`
+
+![CLI cleanup](docs/screenshots/cost-hygiene-cli-p3-cleanup-output.png)
+
+### Option C — Terraform
+
+Same stack as Terraform code in [`terraform/`](terraform/). State is stored in the shared S3 state bucket from [terraform-aws-platform](https://github.com/oscarmarkiewicz-aws/terraform-aws-platform).
+
+#### Part 1 — Apply
+
+**What I did:** Wrote the stack in Terraform and applied a saved plan. The IAM policy is read from `iam/policy.json` with the account ID filled in at plan time, the Lambda package is built from `src/` with `archive_file`, and the email is passed with `-var` on the command line, so it is not stored in any file.
+
+| Setting | Value |
+|---|---|
+| Path | `terraform/` |
+| Providers | `hashicorp/aws ~> 6.0`, `hashicorp/archive ~> 2.8` |
+| Backend | S3, key `aws-cost-hygiene/terraform.tfstate`, `use_lockfile = true`, bucket name passed at `init` |
+| IAM policy | `replace(file("../iam/policy.json"), "<ACCOUNT_ID>", account_id)` |
+| Log group | Created before the function, 30-day retention |
+| Default tags | `Project = aws-cost-hygiene`, `ManagedBy = terraform` |
+| Workflow | `plan -out tfplan` → `apply tfplan` |
+| Resources | 10 |
+
+![Terraform apply](docs/screenshots/cost-hygiene-tf-p1-apply-output.png)
+
+#### Part 2 — Test and email report
+
+**What I did:** Confirmed the new subscription and invoked the function with `aws lambda invoke` and an empty event.
+
+| Item | Result |
+|---|---|
+| Test event | `{}` |
+| Status code | 200 |
+| Duration | ~37 s for all enabled regions (max memory used: 118 MB of 256 MB) |
+| Findings | 0, 0 region errors |
+
+![Terraform test](docs/screenshots/cost-hygiene-tf-p2-test-output.png)
+
+![Email report](docs/screenshots/cost-hygiene-tf-p2-email-report.png)
+
+#### Part 3 — Destroy
+
+**What I did:** Ran `plan -destroy -out tfplan` and applied it, then checked with the AWS CLI that nothing was left. The state file stays in the bucket, empty.
+
+- [x] `terraform destroy`: 10 resources
+- [x] Checked with the AWS CLI: no schedule, roles, policy, function, log group or topic left
+
+![Terraform destroy](docs/screenshots/cost-hygiene-tf-p3-destroy-output.png)
 
 ---
 
@@ -231,7 +322,6 @@ The whole stack runs within the AWS Free Tier — a weekly run costs effectively
 ## Next steps
 
 - **v2 checks:** idle Load Balancers, old AMIs, stopped RDS instances
-- **Terraform version** of the whole stack
 - **Slack notifications** in addition to email
 
 ---
